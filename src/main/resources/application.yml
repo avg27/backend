@@ -19,3 +19,8 @@ management:
 springdoc:
   api-docs:
     path: /v3/api-docs
+
+recovery:
+  webhook:
+    # Grafana 연락처의 Authorization: Bearer 값. 비어 있으면 모든 웹훅을 거부해요.
+    token: ${GRAFANA_WEBHOOK_TOKEN:}

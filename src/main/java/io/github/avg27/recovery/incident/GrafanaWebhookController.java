@@ -1,29 +1,51 @@
 package io.github.avg27.recovery.incident;
 
+import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
-import java.util.Map;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.List;
 
-/**
- * Grafana Alerting 웹훅 수신 지점 (POST /webhooks/grafana).
- *
- * TODO(1단계):
- *  - 웹훅 서명·타임스탬프 검증 (재전송 방지)
- *  - 경보 원본과 전송 대기 이벤트를 한 트랜잭션으로 저장 (아웃박스)
- *  - 환경·서비스·경보 식별자·발생 시각으로 중복 장애 구분
- */
+/** Grafana Alerting 웹훅 수신 (FR-EVT-01, NFR-SEC-04). */
 @RestController
 @RequestMapping("/webhooks/grafana")
 class GrafanaWebhookController {
 
+    private final IncidentService incidents;
+    private final String token;
+
+    GrafanaWebhookController(IncidentService incidents, @Value("${recovery.webhook.token}") String token) {
+        this.incidents = incidents;
+        this.token = token;
+    }
+
+    record Accepted(List<Long> incidentIds) {
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
-    Map<String, String> receive(@RequestBody Map<String, Object> payload) {
-        return Map.of("status", "accepted");
+    Accepted receive(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @Valid @RequestBody GrafanaWebhook webhook) {
+        if (!authorized(authorization)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        return new Accepted(incidents.receive(webhook));
+    }
+
+    private boolean authorized(String authorization) {
+        return !token.isBlank() && authorization != null && MessageDigest.isEqual(
+                ("Bearer " + token).getBytes(StandardCharsets.UTF_8),
+                authorization.getBytes(StandardCharsets.UTF_8));
     }
 }
